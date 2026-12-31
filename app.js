@@ -225,11 +225,37 @@ function form(id) {
   const [nameL, name] = f('اسم الشاهي', { value: d.name ?? '', required: true, maxLength: 120, autocomplete: 'off' });
   const type = el('select', { onchange: () => {
     const p = TYPES[type.value]; // يعبي الفاضي فقط
-    if (p.temp && !temp.value) temp.value = p.temp;
+    if (p.temp && !temp.value) setTemp(p.temp);
     if (p.seconds && !min.value && !sec.value) { min.value = Math.floor(p.seconds / 60); sec.value = p.seconds % 60; }
   } }, el('option', { value: '' }, 'اختر النوع'), Object.entries(TYPES).map(([k, v]) => el('option', { value: k }, v.name)));
   type.value = d.type ?? '';
-  const [gL, grams] = f('وزن الشاهي (جم)', n(d.grams)), [mL, ml] = f('الموية (مل)', n(d.ml ?? (t ? '' : 200))), [tL, temp] = f('الحرارة (سيليزيوس \u2066°C\u2069)', n(d.temp));
+  const [gL, grams] = f('وزن الشاهي (جم)', n(d.grams)), [mL, ml] = f('الموية (مل)', n(d.ml ?? (t ? '' : 200))), [tL, temp] = f('الحرارة', n(d.temp));
+  // الحرارة تنحفظ دايمًا سيليزيوس، وتنكتب بأي وحدة. فوق 100 ما يصير إلا فهرنهايت فيتحول لحاله
+  let unit = 'C', typed = false, auto = false;
+  const toC = x => Math.round((x - 32) * 5 / 9), toF = x => Math.round(x * 9 / 5 + 32);
+  const tempC = () => { const x = num(temp.value); return x == null || Number.isNaN(x) || unit === 'C' ? x : toC(x); };
+  const setTemp = c => { temp.value = c == null ? '' : unit === 'F' ? toF(c) : c; typed = false; drawUnit(); };
+  const units = el('div', { class: 'units', role: 'group', 'aria-label': 'وحدة الحرارة' }, ['C', 'F'].map(u =>
+    el('button', { type: 'button', 'aria-label': u === 'C' ? 'سيليزيوس' : 'فهرنهايت', onclick: () => {
+      if (u === unit) return;
+      const c = tempC(); // الرقم اللي كتبته يبقى مثل ما هو، والمعبّى من قبل يتحول
+      unit = u; auto = false;
+      if (typed || c == null || Number.isNaN(c)) drawUnit(); else setTemp(c);
+    } }, `°${u}`)));
+  const asC = el('p', { class: 'soft', role: 'status' });
+  function drawUnit() {
+    [...units.children].forEach((b, i) => b.setAttribute('aria-pressed', String('CF'[i] === unit)));
+    const c = tempC();
+    asC.textContent = unit === 'F' && c != null && !Number.isNaN(c) ? `تنحفظ \u2066${c}°C\u2069` : '';
+  }
+  temp.addEventListener('input', () => {
+    typed = true;
+    const x = num(temp.value);
+    if (unit === 'C' && x > 100) { unit = 'F'; auto = true; }
+    else if (auto && !(x > 100)) { unit = 'C'; auto = false; }
+    drawUnit();
+  });
+  drawUnit();
   const [minL, min] = f('دقايق', n(d.seconds != null ? Math.floor(d.seconds / 60) : '')), [secL, sec] = f('ثواني', n(d.seconds != null ? d.seconds % 60 : ''));
   const [notesL, notes] = f('ملاحظات', { value: d.notes ?? '', maxLength: 4000 }, 'textarea');
   const pics = el('div'), code = el('div'), hint = el('p', { class: 'soft', role: 'status' });
@@ -245,7 +271,7 @@ function form(id) {
     if (!type.value) type.value = c.type;
     if (!grams.value) grams.value = c.grams;
     if (!mlTouched) ml.value = c.ml;
-    if (!temp.value) temp.value = c.temp;
+    if (!temp.value) setTemp(c.temp);
     if (c.seconds && !min.value && !sec.value) { min.value = Math.floor(c.seconds / 60); sec.value = c.seconds % 60; }
     hint.textContent = `عبيت لك القيم المقترحة لـ«${c.name}» في الخانات الفاضية. عدّلها على ذوقك.`;
     return true;
@@ -279,7 +305,8 @@ function form(id) {
     const bad = [grams, ml, temp, min, sec][v.findIndex(Number.isNaN)];
     if (bad) { bad.focus(); return toast('اكتب رقم صحيح هنا'); }
     if (!name.value.trim()) { name.focus(); return toast('اكتب اسم الشاهي'); }
-    if (v[2] > 100) { temp.focus(); return toast('الحرارة ما تتعدى 100'); }
+    v[2] = tempC();
+    if (v[2] != null && (v[2] > 100 || v[2] < 0)) { temp.focus(); return toast(unit === 'F' ? 'الحرارة لازم تكون بين 32 و212 فهرنهايت' : 'الحرارة ما تتعدى 100'); }
     const seconds = Math.round((v[3] ?? 0) * 60 + (v[4] ?? 0));
     if (seconds > 86400) { min.focus(); return toast('الوقت طويل، أقصى شي 24 ساعة'); }
     busy = true;
@@ -297,7 +324,7 @@ function form(id) {
     el('form', { onsubmit: submit, noValidate: true },
       el('div', {}, el('b', {}, 'صور العلبة والورق'), el('p', { class: 'soft' }, 'صوّر العلبة، وصوّر الورق نفسه من قريب إذا تبيه يتعرف عليه بدون علبة.'), pics),
       el('div', {}, nameL, hint), el('label', { class: 'f' }, 'النوع', type), el('p', { class: 'soft' }, 'اختيار النوع يعبي الحرارة والوقت بقيم مبدئية، عدّلها على ذوقك.'),
-      el('div', { class: 'two' }, gL, mL), tL, el('div', {}, el('b', {}, 'وقت النقع'), el('p', { class: 'soft' }, 'كم يقعد الشاهي في الموية قبل ما تصفيه.'), el('div', { class: 'two' }, minL, secL)),
+      el('div', { class: 'two' }, gL, mL), el('div', {}, tL, units, asC), el('div', {}, el('b', {}, 'وقت النقع'), el('p', { class: 'soft' }, 'كم يقعد الشاهي في الموية قبل ما تصفيه.'), el('div', { class: 'two' }, minL, secL)),
       notesL, code, el('button', { class: 'primary' }, 'حفظ'),
       t ? el('button', { type: 'button', class: 'quiet danger', onclick: async () => {
         if (!confirm(`تحذف «${t.name}» نهائيًا؟`)) return;

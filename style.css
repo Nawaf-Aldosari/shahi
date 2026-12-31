@@ -95,3 +95,6 @@ dialog{border:0;color:var(--ink);padding:0}
 .phone{margin-top:10px}
 .phone[hidden]{display:none}
 .steps{margin:8px 0;padding-inline-start:24px;line-height:1.9}
+.units{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;direction:ltr}
+.units button{padding-inline:6px}
+.units button[aria-pressed=true]{background:var(--link);color:var(--on-main)}
