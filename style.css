@@ -98,3 +98,5 @@ dialog{border:0;color:var(--ink);padding:0}
 .units{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;direction:ltr}
 .units button{padding-inline:6px}
 .units button[aria-pressed=true]{background:var(--link);color:var(--on-main)}
+details{margin-top:8px}
+summary{color:var(--link);cursor:pointer;padding:8px 0}

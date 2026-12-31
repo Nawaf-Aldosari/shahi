@@ -35,6 +35,15 @@ export function square(src, size) {
   return c;
 }
 
+// الصورة كاملة بدون قص
+export function whole(src, size) {
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, size / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
 // توزيع الألوان: يفرّق بين علب نفس الشركة إذا اختلف لونها
 function colors(canvas) {
   const n = 48, data = square(canvas, n).getContext('2d').getImageData(0, 0, Math.min(n, canvas.width), Math.min(n, canvas.height)).data;

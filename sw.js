@@ -1,10 +1,10 @@
 // ملفات التطبيق: الشبكة أولًا. المكتبات والنموذج (نسخ ثابتة): الذاكرة أولًا عشان يشتغل بدون إنترنت.
-const APP = 'shahi-app-10', LIBS = 'shahi-libs-1';
+const APP = 'shahi-app-11', LIBS = 'shahi-libs-1';
 const SHELL = ['./', 'app.js', 'db.js', 'vision.js', 'timer.js', 'text.js', 'catalog.js', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'logo.svg'];
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'storage.googleapis.com'];
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)));
+  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))));
 });
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('shahi-') && k !== APP && k !== LIBS) await caches.delete(k);
@@ -24,7 +24,7 @@ self.addEventListener('fetch', e => {
   else if (url.origin === location.origin) e.respondWith((async () => {
     const c = await caches.open(APP);
     try {
-      const res = await fetch(e.request);
+      const res = await fetch(e.request, { cache: 'no-cache' }); // GitHub يخلي المتصفح يحتفظ بالقديم 10 دقايق
       if (res.ok) e.waitUntil(c.put(e.request, res.clone()));
       return res;
     } catch (err) {

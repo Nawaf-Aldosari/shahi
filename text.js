@@ -11,6 +11,46 @@ const tight = s => s.replace(/ /g, '');
 // كلمة "شاي" لحالها ما تميز شي، فما تدخل في المقارنة
 const core = s => loose(s).split(' ').filter(w => !/^(شاي|شاهي|الشاي|tea)$/.test(w)).join(' ') || loose(s);
 
+// الوصفة المكتوبة على العلبة: وزن وموية وحرارة ووقت. اللي ما ينقرأ يرجع null
+const RANGE = String.raw`(\d+(?:\.\d+)?)(?:\s*(?:-|–|—|~|to|الى|الي|حتى)\s*(\d+(?:\.\d+)?))?\s*`;
+export function parseRecipe(raw) {
+  const s = fold(String(raw).replace(/½/g, '.5').replace(/[–—]/g, '-').replace(/[º˚]/g, '°')).replace(/[ \t]+/g, ' ')
+    .replace(/(\d)\s?m[)|1\]](?![\p{L}\d])/gu, '$1ml')            // 200m) هي 200ml
+    .replace(/(?<![\d.])(\d{1,2}|\d\.\d)9(?= ?(?:per|\/|لكل) ?\d)/g, '$1g'); // 2.59 per هي 2.5g per
+  const all = (unit, flags = 'gu') => [...s.matchAll(new RegExp(String.raw`(?<![\d.])` + RANGE + unit, flags))].map(m => ({ lo: +m[1], hi: m[2] ? +m[2] : null, at: m.index, end: m.index + m[0].length }));
+  const end = String.raw`(?![\p{L}])`;
+  const first = (list, ok) => list.find(x => x.lo > 0 && ok(x)) ?? null;
+  const net = x => /(net|wt|weight|صافي|الصافي)[^\d]{0,14}$/.test(s.slice(Math.max(0, x.at - 24), x.at)); // وزن العلبة نفسها
+  // الحرارة: علامة الدرجة تنقرأ أحيانًا 0 أو o، فـ 1750F هي 175
+  const deg = String.raw`\s?[°*'"o]{0,2}\s?`;
+  const temps = (letter, max) => all(deg + letter + end).map(x => {
+    const fix = v => v > max && v % 10 === 0 ? v / 10 : v;
+    return { ...x, lo: fix(x.lo), hi: x.hi && fix(x.hi) };
+  });
+  const c = first(temps('(?:c|celsius|م|درجه|سيليزيوس)', 100), x => x.lo >= 40 && x.lo <= 100);
+  const f = first(temps('(?:درجه )?(?:f|fahrenheit|ف|فهرنهايت)', 212), x => x.lo >= 104 && x.lo <= 212);
+  const grams = first(all(String.raw`(?:g|gr|gm|gms|grams?|جم|جرام|غرام|غ|جرامات|غرامات)` + end), x => x.lo <= 50 && !net(x));
+  const ml = first(all(String.raw`(?:ml|mls|milliliters?|مل|ملل|مليلتر)` + end), x => x.lo >= 30 && x.lo <= 5000);
+  const oz = first(all(String.raw`(?:fl\.? ?)?(?:oz|ounces?|اونصه)` + end), x => x.lo >= 4 && x.lo <= 64 && !net(x));
+  const litre = first(all(String.raw`(?:l|liters?|litres?|لتر)` + end), x => x.lo <= 5);
+  const min = first(all(String.raw`(?:m|mins?|minutes?|دقيقه|دقائق|دقايق|دقاق|د)\.?` + end), x => x.lo <= 60);
+  const sec = first(all(String.raw`(?:s|secs?|seconds?|ثانيه|ثواني|ثوان|ث)\.?` + end), x => x.lo >= 5 && x.lo <= 600);
+  const hour = first(all(String.raw`(?:h|hrs?|hours?|ساعه|ساعات)` + end), x => x.lo <= 24);
+  const clock = s.match(/(?<!\d)(\d{1,2}):([0-5]\d)\s*(?:min|دق)/);
+  const out = { grams: grams?.lo ?? null, ml: null, temp: null, unit: null, seconds: null, spoons: null, ranges: [] };
+  if (ml) out.ml = ml.lo; else if (oz) out.ml = Math.round(oz.lo * 29.57 / 10) * 10; else if (litre) out.ml = litre.lo * 1000;
+  if (c) Object.assign(out, { temp: c.lo, unit: 'C' }); else if (f) Object.assign(out, { temp: f.lo, unit: 'F' });
+  if (clock) out.seconds = +clock[1] * 60 + +clock[2];
+  else if (min && sec && sec.at >= min.end && sec.at - min.end < 6) out.seconds = min.lo * 60 + sec.lo; // دقيقة و30 ثانية
+  else if (min && (!sec || min.at < sec.at)) out.seconds = Math.round(min.lo * 60);
+  else if (sec) out.seconds = sec.lo;
+  else if (hour) out.seconds = hour.lo * 3600;
+  const used = { grams, temp: c ?? f, time: clock ? null : out.seconds == null ? null : (min && (!sec || min.at < sec.at) ? min : sec ?? hour) };
+  for (const [k, x] of Object.entries(used)) if (x?.hi > x?.lo) out.ranges.push([k, x.lo, x.hi]);
+  out.spoons = first(all(String.raw`(?:tsp|teaspoons?|tbsp|tablespoons?|ملعقه|ملاعق)` + end), x => x.lo <= 10)?.lo ?? null;
+  return out;
+}
+
 let loading;
 export function loadReader() {
   return loading ??= (async () => {
@@ -20,10 +60,27 @@ export function loadReader() {
     return w;
   })().catch(e => { loading = null; throw e; });
 }
-export async function readText(canvas) {
+let queue = Promise.resolve();
+const inTurn = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; }; // القارئ واحد، فالطلبات بالدور
+export const readText = canvas => inTurn(async () => (await (await loadReader()).recognize(canvas)).data.text);
+// سطور كاملة أول، وإذا نقص شي يقرأها كنص متفرق
+export const readRecipe = canvas => inTurn(async () => {
   const w = await loadReader();
-  return (await w.recognize(canvas)).data.text;
-}
+  let raw;
+  try {
+    await w.setParameters({ tessedit_pageseg_mode: '3' });
+    raw = (await w.recognize(canvas)).data.text;
+  } finally { await w.setParameters({ tessedit_pageseg_mode: '11' }); }
+  const a = parseRecipe(raw);
+  if (a.grams != null && a.ml != null && a.temp != null && a.seconds != null) return { ...a, raw };
+  const more = (await w.recognize(canvas)).data.text, b = parseRecipe(more);
+  if (a.temp == null) a.unit = b.unit;
+  for (const k of ['grams', 'ml', 'temp', 'seconds', 'spoons']) if (a[k] == null && b[k] != null) {
+    a[k] = b[k];
+    a.ranges.push(...b.ranges.filter(r => r[0] === (k === 'seconds' ? 'time' : k)));
+  }
+  return { ...a, raw: raw.trim() || more };
+});
 
 // أقل فرق بين الاسم وأي جزء من النص المقروء (0 = مطابق)
 function distance(name, text) {

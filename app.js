@@ -89,6 +89,7 @@ function home() {
 const times = n => n === 1 ? 'سويته مرة' : n === 2 ? 'سويته مرتين' : n <= 10 ? `سويته ${n} مرات` : `سويته ${n} مرة`;
 
 // ---------- الإعدادات ----------
+const VERSION = 11; // مع رقم shahi-app في sw.js
 function settings() {
   show(
     el('div', { class: 'bar' }, el('h1', {}, 'الإعدادات'), el('button', { class: 'quiet', onclick: () => go('') }, 'رجوع')),
@@ -105,7 +106,8 @@ function settings() {
       'اضغط على رقم المدة واختر «مدخل الاختصار» (Shortcut Input)',
       'غيّر الوحدة إلى ثواني واحفظ'
     ].map(s => el('li', {}, s))),
-    el('p', { class: 'soft' }, 'بعدها ابدأ النقع، واضغط «رن والجوال مقفل». إذا وقفت أو لغيت من هنا، أوقف تايمر الجوال بنفسك.'));
+    el('p', { class: 'soft' }, 'بعدها ابدأ النقع، واضغط «رن والجوال مقفل». إذا وقفت أو لغيت من هنا، أوقف تايمر الجوال بنفسك.'),
+    el('p', { class: 'soft', style: 'margin-top:28px' }, `نسخة التطبيق: ${VERSION}`));
 }
 
 // ---------- صفحة الشاهي والتايمر ----------
@@ -284,6 +286,29 @@ function form(id) {
     try { ok = suggest(await text.readText(shot), true); } catch {}
     if (!ok) hint.textContent = name.value.trim() ? '' : 'ما قدرت أقرأ الاسم من الصورة. اكتبه أنت.';
   }
+  // يصور التعليمات اللي على العلبة ويعبي الخانات منها
+  const recipeOut = el('div', { role: 'status' });
+  const recipeBtn = el('button', { type: 'button', class: 'wide', onclick: () => openCam('recipe', async shot => {
+    recipeBtn.disabled = true; recipeOut.replaceChildren(el('p', { class: 'soft' }, 'أقرأ الوصفة…'));
+    try {
+      const r = await text.readRecipe(shot), got = [], miss = [];
+      const put = (label, ok, fn, shown) => { if (ok) { fn(); got.push(`${label} ${shown}`); } else miss.push(label); };
+      put('الوزن', r.grams != null, () => grams.value = r.grams, `${r.grams} جم`);
+      put('الموية', r.ml != null, () => { ml.value = r.ml; mlTouched = true; }, `${r.ml} مل`);
+      put('الحرارة', r.temp != null, () => { unit = r.unit; auto = false; temp.value = r.temp; typed = true; drawUnit(); }, `\u2066${r.temp}°${r.unit}\u2069`);
+      put('الوقت', r.seconds != null, () => { min.value = Math.floor(r.seconds / 60); sec.value = r.seconds % 60; }, clock((r.seconds ?? 0) * 1000));
+      if (!name.value.trim()) suggest(r.raw, true);
+      const names = { grams: 'الوزن', temp: 'الحرارة', time: 'الوقت' };
+      recipeOut.replaceChildren(...[
+        el('p', {}, got.length ? `قريت: ${got.join('، ')}. راجعها قبل الحفظ.` : 'ما لقيت وصفة في الصورة. قرّب من التعليمات وخلها واضحة، أو اكتبها أنت.'),
+        got.length && miss.length ? el('p', { class: 'soft' }, `ما لقيت: ${miss.join('، ')}.`) : null,
+        ...r.ranges.map(([k, a, b]) => el('p', { class: 'soft' }, `${names[k]} مكتوب من ${a} إلى ${b}، حطيت لك الأقل.`)),
+        r.grams == null && r.spoons != null ? el('p', { class: 'soft' }, `الوزن مكتوب بالملعقة (${r.spoons})، والملعقة تختلف من شاهي لشاهي. وزنها واكتب الجرام.`) : null,
+        r.raw.trim() ? el('details', {}, el('summary', {}, 'النص اللي قريته'), el('p', { class: 'notes', dir: 'auto' }, r.raw.trim())) : null
+      ].filter(Boolean));
+    } catch (e) { console.warn(e); recipeOut.replaceChildren(el('p', { class: 'soft' }, 'ما قدرت أقرأ الوصفة. أول مرة تحتاج إنترنت، تأكد منه وجرب مرة ثانية.')); }
+    recipeBtn.disabled = false;
+  }) }, 'صوّر الوصفة المكتوبة');
   function drawPics() {
     pics.replaceChildren(el('div', { class: 'photos' }, photos.map(p => el('figure', {}, el('img', { src: p.src, alt: 'صورة الشاهي' }),
       el('button', { type: 'button', 'aria-label': 'حذف الصورة', onclick: () => { photos = photos.filter(x => x !== p); drawPics(); } }, '×')))),
@@ -323,6 +348,7 @@ function form(id) {
     el('div', { class: 'bar' }, el('h1', {}, t ? 'تعديل الشاهي' : 'شاهي جديد'), el('button', { class: 'quiet', onclick: () => go(t ? `tea/${id}` : '') }, 'إلغاء')),
     el('form', { onsubmit: submit, noValidate: true },
       el('div', {}, el('b', {}, 'صور العلبة والورق'), el('p', { class: 'soft' }, 'صوّر العلبة، وصوّر الورق نفسه من قريب إذا تبيه يتعرف عليه بدون علبة.'), pics),
+      el('div', {}, el('b', {}, 'الوصفة اللي على العلبة'), el('p', { class: 'soft' }, 'صوّر التعليمات، وأعبي لك الوزن والموية والحرارة والوقت.'), recipeBtn, recipeOut),
       el('div', {}, nameL, hint), el('label', { class: 'f' }, 'النوع', type), el('p', { class: 'soft' }, 'اختيار النوع يعبي الحرارة والوقت بقيم مبدئية، عدّلها على ذوقك.'),
       el('div', { class: 'two' }, gL, mL), el('div', {}, tL, units, asC), el('div', {}, el('b', {}, 'وقت النقع'), el('p', { class: 'soft' }, 'كم يقعد الشاهي في الموية قبل ما تصفيه.'), el('div', { class: 'two' }, minL, secL)),
       notesL, code, el('button', { class: 'primary' }, 'حفظ'),
@@ -353,7 +379,7 @@ const say = m => { $('cam-status').textContent = m; };
 async function openCam(mode, done) {
   camMode = mode; camDone = done;
   const run = ++camRun;
-  $('cam-title').textContent = { find: 'صوّر الاسم أو العلبة أو الورق', photo: 'صوّر العلبة أو الورق', code: 'وجّه الكاميرا على الباركود' }[mode];
+  $('cam-title').textContent = { find: 'صوّر الاسم أو العلبة أو الورق', photo: 'صوّر العلبة أو الورق', recipe: 'صوّر التعليمات المكتوبة', code: 'وجّه الكاميرا على الباركود' }[mode];
   $('shutter').hidden = mode === 'code'; $('shutter').disabled = true;
   say('أفتح الكاميرا…');
   if (!cam.open) cam.showModal();
@@ -367,8 +393,8 @@ async function openCam(mode, done) {
   }
   if (run !== camRun) return;
   $('shutter').disabled = false;
-  say({ find: 'قرّب من الاسم المكتوب، أو خلّ العلبة أو الورق يعبي المربع', photo: 'خلّ العلبة أو الورق يعبي المربع', code: 'قرّب الباركود لين يوضح' }[mode]);
-  if (mode !== 'photo') scan(run);
+  say({ find: 'قرّب من الاسم المكتوب، أو خلّ العلبة أو الورق يعبي المربع', photo: 'خلّ العلبة أو الورق يعبي المربع', recipe: 'خلّ التعليمات تعبي المربع، والكتابة واضحة وبدون لمعة', code: 'قرّب الباركود لين يوضح' }[mode]);
+  if (mode !== 'photo' && mode !== 'recipe') scan(run);
 }
 function closeCam() {
   camRun++; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
@@ -437,6 +463,7 @@ async function analyse(src) {
 }
 async function take(src) {
   if (camMode === 'photo') return finish(vision.square(src, 1400));
+  if (camMode === 'recipe') return finish(src === video ? vision.square(src, 2000) : vision.whole(src, 2200));
   const run = ++camRun, mode = camMode; // يوقف المسح التلقائي
   $('shutter').disabled = true; say('أتعرف عليها…');
   if (mode === 'code') {
@@ -523,6 +550,16 @@ function refresh() {
 $('mini').onclick = () => { const s = timer.current(); if (lookup(s.id)) go(`tea/${s.id}`); else { timer.stop(); refresh(); } };
 addEventListener('hashchange', route);
 setInterval(refresh, 100);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
+// إذا نزلت نسخة جديدة يفتحها لحاله، بس وأنت في الرئيسية وما فيه تايمر شغال
+if ('serviceWorker' in navigator) {
+  let fresh = false;
+  const had = !!navigator.serviceWorker.controller;
+  const swap = () => { if (fresh && !location.hash.slice(1) && !cam.open && !sheet.open && !timer.current() && !document.querySelector('input[type=search]')?.value) { fresh = false; location.reload(); } };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = had; swap(); });
+  addEventListener('hashchange', swap);
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    addEventListener('visibilitychange', () => { if (!document.hidden) { reg.update().catch(() => {}); swap(); } });
+  }).catch(console.warn);
+}
 try { await reload(); route(); fillVectors().catch(console.warn); }
 catch { view.replaceChildren(el('p', { class: 'empty' }, 'ما قدرت أفتح بيانات التطبيق. أغلقه وافتحه من جديد، وتأكد إنك مو في التصفح الخاص.')); }
