@@ -1,6 +1,6 @@
 // ملفات التطبيق: الشبكة أولًا. المكتبات والنموذج (نسخ ثابتة): الذاكرة أولًا عشان يشتغل بدون إنترنت.
-const APP = 'shahi-app-1', LIBS = 'shahi-libs-1';
-const SHELL = ['./', 'app.js', 'db.js', 'vision.js', 'timer.js', 'text.js', 'catalog.js', 'style.css', 'manifest.webmanifest', 'icon-180.png'];
+const APP = 'shahi-app-8', LIBS = 'shahi-libs-1';
+const SHELL = ['./', 'app.js', 'db.js', 'vision.js', 'timer.js', 'text.js', 'catalog.js', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'logo.svg'];
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'storage.googleapis.com'];
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -32,5 +32,12 @@ self.addEventListener('fetch', e => {
       if (hit) return hit;
       throw err;
     }
+  })());
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    return open ? open.focus() : self.clients.openWindow('./' + (e.notification.data ?? ''));
   })());
 });

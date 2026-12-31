@@ -15,6 +15,7 @@ const TYPES = {
   oolong: { name: 'أولونغ', liquor: '#cc8529', temp: 90,  seconds: 180 },
   puerh:  { name: 'بو-إير', liquor: '#5a2415', temp: 95,  seconds: 180 },
   herbal: { name: 'أعشاب',  liquor: '#c2452f', temp: 100, seconds: 300 },
+  iced:   { name: 'آيس تي', liquor: '#d9822b', temp: 95,  seconds: 240 },
   other:  { name: 'غيره',   liquor: '#b5793a' }
 };
 let teas = [], seen = null; // seen: آخر نتيجة تعرف {id, how, ranked, photo, code}
@@ -47,8 +48,9 @@ const find = id => teas.find(t => t.id === id);
 const lookup = id => find(id) ?? CATALOG.find(t => t.id === id);
 const byCode = c => teas.find(t => t.codes.includes(c));
 const thumb = t => t.photos[0] ? el('img', { class: 'thumb', src: t.photos[0].src, alt: '' }) : el('span', { class: 'dot', style: `--liquor:${typeOf(t).liquor}` });
-const summary = t => [t.grams != null && `${t.grams} جم`, t.temp != null && `${t.temp}°`, t.seconds && clock(t.seconds * 1000)].filter(Boolean).join(' · ') || typeOf(t).name;
-const row = (t, onclick) => el('li', {}, el('button', { class: 'row', onclick }, thumb(t), el('span', {}, el('b', {}, t.name), el('small', {}, summary(t)))));
+const summary = t => [t.grams != null && `${t.grams} جم`, t.temp != null && `\u2066${t.temp}°C\u2069`, t.seconds && clock(t.seconds * 1000)].filter(Boolean).join(' · ') || typeOf(t).name;
+const row = (t, onclick, note) => el('li', {}, el('button', { class: 'row', onclick }, thumb(t), el('span', {}, el('b', {}, t.name), el('small', {}, summary(t)), note ? el('small', { class: 'made' }, note) : null)));
+const count = (t, n) => { if (t.builtin) return; t.made = Math.max(0, (t.made ?? 0) + n); db.putTea(t).catch(console.warn); };
 const reload = async () => { teas = (await db.allTeas()).sort((a, b) => a.name.localeCompare(b.name, 'ar')); };
 
 // ---------- الرئيسية ----------
@@ -61,11 +63,16 @@ function home() {
     const rows = l => el('ul', { class: 'list' }, l.map(t => row(t, () => { seen = null; go(`tea/${t.id}`); })));
     // الأنواع الجاهزة ما تطلع إلا إذا كتبت اسمها
     const mine = teas.filter(has), bases = new Set(teas.map(t => t.base)), rest = words.length ? CATALOG.filter(c => !bases.has(c.id) && has(c)).slice(0, 5) : [];
+    // الأكثر استخدامًا: ينحسب كل ما بدأت التايمر وما لغيته
+    const top = words.length ? [] : mine.filter(t => t.made > 0).sort((a, b) => b.made - a.made).slice(0, 3);
+    const others = mine.filter(t => !top.includes(t));
     list.replaceChildren(...[
-      mine.length ? el('h2', {}, 'شاهيك') : null, mine.length ? rows(mine) : null,
+      top.length ? el('h2', {}, 'أكثر شاهي تسويه') : null,
+      top.length ? el('ul', { class: 'list top' }, top.map(t => row(t, () => { seen = null; go(`tea/${t.id}`); }, times(t.made)))) : null,
+      others.length ? el('h2', {}, top.length ? 'باقي شاهيك' : 'شاهيك') : null, others.length ? rows(others) : null,
       rest.length ? el('h2', {}, 'مو عندك، بس أعرف قيمه المقترحة') : null, rest.length ? rows(rest) : null,
-      !words.length && !mine.length ? el('div', { class: 'empty' }, el('b', {}, 'أضف أول شاهي عندك'), el('p', {}, 'صوّره أو اكتب اسمه، وإذا كان معروف أعبي لك الحرارة والوقت المقترح.'),
-        el('button', { style: 'margin-top:20px', onclick: () => newTea() }, 'إضافة شاهي')) : null,
+      !words.length && !mine.length ? el('div', { class: 'empty' }, el('b', {}, 'ما عندك شاهي للحين'), el('p', {}, 'سجّل شاهيك مرة وحدة، وبعدها يطلع لك هنا.'),
+        el('button', { style: 'margin-top:20px', onclick: () => newTea() }, 'أضف أول شاهي')) : null,
       words.length && !mine.length && !rest.length ? el('div', { class: 'empty' }, el('p', {}, `ما لقيت شاهي باسم «${q.value.trim()}»`),
         el('button', { class: 'quiet', onclick: () => newTea({ name: q.value.trim() }) }, 'أضفه')) : null].filter(Boolean));
   }
@@ -73,14 +80,22 @@ function home() {
   const icon = el('span', { style: 'display:contents' });
   icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
   show(
-    el('div', { class: 'bar' }, el('h1', {}, 'شاهي'), el('button', { class: 'quiet', onclick: () => newTea() }, 'إضافة شاهي')),
+    el('div', { class: 'bar' }, el('button', { class: 'quiet', onclick: () => go('settings') }, 'الإعدادات'), el('button', { class: 'quiet', onclick: () => newTea() }, '+ إضافة شاهي')),
+    el('img', { class: 'logo', src: 'logo.svg', alt: '', width: 190, height: 190 }),
+    el('h1', { class: 'brand' }, 'شاهي'),
     el('button', { class: 'scan primary', onclick: recognise }, icon, 'صوّر الشاهي'),
-    q, list,
+    q, list);
+}
+const times = n => n === 1 ? 'سويته مرة' : n === 2 ? 'سويته مرتين' : n <= 10 ? `سويته ${n} مرات` : `سويته ${n} مرة`;
+
+// ---------- الإعدادات ----------
+function settings() {
+  show(
+    el('div', { class: 'bar' }, el('h1', {}, 'الإعدادات'), el('button', { class: 'quiet', onclick: () => go('') }, 'رجوع')),
     el('h2', {}, 'النسخة الاحتياطية'),
-    el('p', { class: 'soft' }, 'بياناتك محفوظة في هذا الجهاز فقط. احفظ نسخة كل فترة.'),
-    el('div', { class: 'bar' },
-      teas.length ? el('button', { class: 'quiet', onclick: exportAll }, 'حفظ نسخة') : null,
-      el('label', { class: 'quiet filepick' }, 'استرجاع نسخة', el('input', { type: 'file', accept: '.json,application/json', onchange: importAll }))));
+    el('p', { class: 'soft' }, 'شاهيك محفوظ في هذا الجهاز فقط. احفظ نسخة كل فترة، وإذا غيرت جوالك أو حذفت التطبيق ترجعه منها.'),
+    teas.length ? el('button', { class: 'wide', style: 'margin-top:16px', onclick: exportAll }, 'حفظ نسخة') : null,
+    el('label', { class: 'filepick wide', style: 'margin-top:10px' }, 'استرجاع نسخة', el('input', { type: 'file', accept: '.json,application/json', onchange: importAll })));
 }
 
 // ---------- صفحة الشاهي والتايمر ----------
@@ -97,23 +112,26 @@ function teaPage(id) {
   const btns = el('div', { class: 'two' });
   let mode;
   const act = fn => () => { fn(); mode = null; refresh(); };
+  const cancel = () => { timer.stop(); count(t, -1); };
   paint = () => {
     const mine = timer.current()?.id === id, ms = mine ? timer.left() : (t.seconds ?? 0) * 1000;
     const total = mine ? timer.current().total : ms, p = mine && total ? Math.min(1, 1 - ms / total) : 0;
-    const now = !t.seconds && !mine ? 'none' : !mine ? 'idle' : ms <= 0 ? 'done' : timer.current().paused != null ? 'paused' : 'run';
-    box.querySelector('.time').textContent = clock(ms);
+    const pre = mine ? timer.countdown() : 0;
+    const now = !t.seconds && !mine ? 'none' : !mine ? 'idle' : pre ? 'ready' : ms <= 0 ? 'done' : timer.current().paused != null ? 'paused' : 'run';
+    box.querySelector('.time').textContent = pre || clock(ms);
     box.querySelector('.prog').setAttribute('stroke-dasharray', `${p * 100} 200`);
     box.querySelector('.tea').style.setProperty('--steep', `${Math.round(p * 100)}%`);
-    box.querySelector('.state').textContent = { none: 'ما حطيت وقت لهذا الشاهي', idle: '', run: 'ينقع الحين، خل الشاشة مفتوحة', paused: 'موقف مؤقتًا', done: ms < -60000 ? `جاهز من ${Math.floor(-ms / 60000)} دقيقة` : 'الشاهي جاهز' }[now];
+    box.querySelector('.state').textContent = { none: 'ما حطيت وقت لهذا الشاهي', idle: '', ready: 'جهّز الموية، وصب مع الصوت', run: `منقوع من ${clock(Math.floor((total - ms) / 1000) * 1000)}`, paused: 'موقف مؤقتًا', done: ms < -1000 ? `صفّ الشاهي، زايد عليه ${clock(Math.floor(-ms / 1000) * 1000)}` : 'خلص النقع، صفّ الشاهي الحين' }[now];
     box.classList.toggle('done', now === 'done');
     if (now === mode) return;
     mode = now;
     const b = (label, fn, cls) => el('button', { class: cls ?? '', onclick: act(fn) }, label);
     btns.className = now === 'run' || now === 'paused' ? 'two' : '';
     btns.replaceChildren(...{
-      none: [], idle: [b('ابدأ', () => { if (!timer.current() || timer.left() <= 0 || confirm(`تايمر «${timer.current().name}» شغال. توقفه وتبدأ هذا؟`)) timer.start(t); }, 'primary wide')],
-      run: [b('إيقاف مؤقت', timer.pause), b('إلغاء', timer.stop)],
-      paused: [b('كمّل', timer.resume, 'primary'), b('إلغاء', timer.stop)],
+      none: [], idle: [b('ابدأ', () => { if (!timer.current() || timer.left() <= 0 || confirm(`تايمر «${timer.current().name}» شغال. توقفه وتبدأ هذا؟`)) { timer.start(t); count(t, 1); } }, 'primary wide')],
+      ready: [b('إلغاء', cancel, 'wide')],
+      run: [b('إيقاف مؤقت', timer.pause), b('إلغاء', cancel)],
+      paused: [b('كمّل', timer.resume, 'primary'), b('إلغاء', cancel)],
       done: [b('تمام', timer.stop, 'primary wide')]
     }[now]);
   };
@@ -121,13 +139,57 @@ function teaPage(id) {
     el('div', { class: 'bar' }, el('button', { class: 'quiet', onclick: () => go('') }, 'رجوع'), t.builtin ? null : el('button', { class: 'quiet', onclick: () => go(`edit/${id}`) }, 'تعديل')),
     shot ? el('div', { class: 'found' }, { code: 'تعرفت عليه من الباركود', shape: 'تعرفت عليه من شكله', text: 'تعرفت عليه من الاسم المكتوب' }[shot.how],
       el('button', { class: 'quiet', onclick: () => choose(shot) }, 'مو هذا؟')) : null,
-    el('h1', {}, t.name), el('p', { class: 'soft' }, typeOf(t).name),
-    el('dl', { class: 'facts' }, fact('الشاهي', t.grams, 'جم'), fact('الموية', t.ml, 'مل'), fact('الحرارة', t.temp, '°م')),
-    box, btns,
+    el('div', { class: 'who' }, thumb(t), el('div', {}, el('h1', {}, t.name), el('p', { class: 'soft' }, typeOf(t).name))),
+    ...recipe(t, fact),
+    box, btns, askNotify(),
     t.notes ? el('h2', {}, t.builtin ? 'عن الشاهي' : 'ملاحظات') : null, t.notes ? el('p', { class: 'notes' }, t.notes) : null,
     t.builtin ? el('p', { class: 'soft', style: 'margin:16px 0 12px' }, 'القيم مقترحة وعامة. إذا على العلبة تعليمات فهي أولى.') : null,
     t.builtin ? el('button', { class: 'wide', onclick: adopt }, 'أضفه لشاهيك وعدّل القيم') : null);
   paint();
+}
+
+// ---------- التنبيه ----------
+// يطلع إذا كنت برا التطبيق وهو لسا شغال في الخلفية
+function askNotify() {
+  if (!('Notification' in window) || Notification.permission !== 'default') return null;
+  const b = el('button', { class: 'quiet wide', onclick: async () => {
+    const p = await Notification.requestPermission();
+    b.remove();
+    toast(p === 'granted' ? 'تفعّل التنبيه' : 'التنبيه مقفل. تقدر تسمح له من إعدادات الجهاز');
+  } }, 'نبّهني إذا خلص النقع');
+  return b;
+}
+timer.onDone(async s => {
+  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('صفّ الشاهي الحين', { body: `خلص نقع «${s.name}»`, icon: 'icon-180.png', tag: 'shahi', data: `#tea/${s.id}`, lang: 'ar', dir: 'rtl' });
+  } catch (e) { console.warn(e); }
+});
+
+// ---------- الريشيو ----------
+// الوزن يتغير مع الموية بنفس نسبة وصفتك، والوصفة المحفوظة ما تتغير
+const amounts = {}; // كمية الموية المختارة لكل شاهي لين يتسكر التطبيق
+const scale = (t, ml) => Math.round(t.grams * ml / t.ml * 10) / 10;
+function recipe(t, fact) {
+  const facts = el('dl', { class: 'facts' });
+  const draw = ml => facts.replaceChildren(fact('الشاهي', ml === t.ml ? t.grams : scale(t, ml), 'جم'), fact('الموية', ml, 'مل'), fact('الحرارة', t.temp, '\u2066°C\u2069'), fact('وقت النقع', t.seconds ? clock(t.seconds * 1000) : null, ''));
+  if (!t.grams || !t.ml) { draw(t.ml); return [facts]; }
+  const chips = [1, 2, 3].map(x => el('button', { onclick: () => { other.value = ''; pick(t.ml * x); } }, `${t.ml * x} مل`));
+  const other = el('input', { inputMode: 'decimal', autocomplete: 'off', placeholder: 'كمية ثانية بالمل', 'aria-label': 'كمية ثانية بالمل', oninput: () => {
+    const v = num(other.value);
+    if (v === null) pick(t.ml); else if (v > 0 && v <= 10000) pick(v);
+  } });
+  const note = el('p', { class: 'soft' });
+  function pick(ml) {
+    amounts[t.id] = ml; draw(ml);
+    chips.forEach((c, i) => c.setAttribute('aria-pressed', String(t.ml * (i + 1) === ml)));
+    note.textContent = ml === t.ml ? 'هذي وصفتك الأساسية' : `محسوبة على وصفتك: ${t.grams} جم لكل ${t.ml} مل`;
+  }
+  const now = amounts[t.id] ?? t.ml;
+  if (now % t.ml || now / t.ml > 3) other.value = now;
+  pick(now);
+  return [facts, el('section', { class: 'ratio' }, el('b', {}, 'كم موية بتسوي؟'), el('div', { class: 'chips' }, chips), other, note)];
 }
 
 // ---------- إضافة وتعديل ----------
@@ -147,7 +209,7 @@ function form(id) {
     if (p.seconds && !min.value && !sec.value) { min.value = Math.floor(p.seconds / 60); sec.value = p.seconds % 60; }
   } }, el('option', { value: '' }, 'اختر النوع'), Object.entries(TYPES).map(([k, v]) => el('option', { value: k }, v.name)));
   type.value = d.type ?? '';
-  const [gL, grams] = f('وزن الشاهي (جم)', n(d.grams)), [mL, ml] = f('الموية (مل)', n(d.ml ?? (t ? '' : 200))), [tL, temp] = f('الحرارة (°م)', n(d.temp));
+  const [gL, grams] = f('وزن الشاهي (جم)', n(d.grams)), [mL, ml] = f('الموية (مل)', n(d.ml ?? (t ? '' : 200))), [tL, temp] = f('الحرارة (سيليزيوس \u2066°C\u2069)', n(d.temp));
   const [minL, min] = f('دقايق', n(d.seconds != null ? Math.floor(d.seconds / 60) : '')), [secL, sec] = f('ثواني', n(d.seconds != null ? d.seconds % 60 : ''));
   const [notesL, notes] = f('ملاحظات', { value: d.notes ?? '', maxLength: 4000 }, 'textarea');
   const pics = el('div'), code = el('div'), hint = el('p', { class: 'soft', role: 'status' });
@@ -201,7 +263,8 @@ function form(id) {
     const seconds = Math.round((v[3] ?? 0) * 60 + (v[4] ?? 0));
     if (seconds > 86400) { min.focus(); return toast('الوقت طويل، أقصى شي 24 ساعة'); }
     busy = true;
-    const rec = { id: t?.id ?? uid(), name: name.value.trim(), type: type.value || 'other', grams: v[0], ml: v[1], temp: v[2], seconds: seconds || null, notes: notes.value.trim(), photos, codes, base };
+    if (t) delete amounts[t.id];
+    const rec = { id: t?.id ?? uid(), name: name.value.trim(), type: type.value || 'other', grams: v[0], ml: v[1], temp: v[2], seconds: seconds || null, notes: notes.value.trim(), photos, codes, base, made: t?.made ?? 0 };
     try { await db.putTea(rec); await reload(); } catch { busy = false; return toast('ما انحفظ. تأكد من مساحة الجهاز وجرب مرة ثانية'); }
     navigator.storage?.persist?.().catch(() => {});
     seen = null;
@@ -214,7 +277,7 @@ function form(id) {
     el('form', { onsubmit: submit, noValidate: true },
       el('div', {}, el('b', {}, 'صور العلبة والورق'), el('p', { class: 'soft' }, 'صوّر العلبة، وصوّر الورق نفسه من قريب إذا تبيه يتعرف عليه بدون علبة.'), pics),
       el('div', {}, nameL, hint), el('label', { class: 'f' }, 'النوع', type), el('p', { class: 'soft' }, 'اختيار النوع يعبي الحرارة والوقت بقيم مبدئية، عدّلها على ذوقك.'),
-      el('div', { class: 'two' }, gL, mL), tL, el('div', {}, el('b', {}, 'وقت النقع'), el('div', { class: 'two' }, minL, secL)),
+      el('div', { class: 'two' }, gL, mL), tL, el('div', {}, el('b', {}, 'وقت النقع'), el('p', { class: 'soft' }, 'كم يقعد الشاهي في الموية قبل ما تصفيه.'), el('div', { class: 'two' }, minL, secL)),
       notesL, code, el('button', { class: 'primary' }, 'حفظ'),
       t ? el('button', { type: 'button', class: 'quiet danger', onclick: async () => {
         if (!confirm(`تحذف «${t.name}» نهائيًا؟`)) return;
@@ -382,7 +445,7 @@ function cleanTea(t) {
   if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || !t.name.trim()) throw new Error('tea');
   const n = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
   return { id: t.id, name: t.name.slice(0, 120), type: Object.hasOwn(TYPES, t.type) ? t.type : 'other', grams: n(t.grams), ml: n(t.ml), temp: n(t.temp), seconds: n(t.seconds) || null,
-    notes: String(t.notes ?? '').slice(0, 4000), codes: (t.codes ?? []).map(String), base: CATALOG.some(c => c.id === t.base) ? t.base : null,
+    notes: String(t.notes ?? '').slice(0, 4000), codes: (t.codes ?? []).map(String), made: Math.floor(n(t.made) ?? 0), base: CATALOG.some(c => c.id === t.base) ? t.base : null,
     photos: (t.photos ?? []).filter(p => /^data:image\/(jpeg|png|webp);base64,/.test(p?.src)).map(p => ({ id: uid(), src: p.src, vec: null, hist: null })) };
 }
 async function importAll(e) {
@@ -393,7 +456,7 @@ async function importAll(e) {
   const same = list.filter(t => find(t.id)).length;
   if (same && !confirm(`${same} من الشاهي موجود عندك، ونسخة الملف بتحل محله. تكمل؟`)) return;
   try { await db.putTeas(list); await reload(); } catch { return toast('ما انحفظت النسخة. تأكد من مساحة الجهاز'); }
-  route(); toast(`رجعت ${list.length} شاهي`);
+  go(''); route(); toast(`رجعت ${list.length} شاهي`);
   fillVectors().catch(() => {});
 }
 
@@ -401,7 +464,7 @@ async function importAll(e) {
 function route() {
   paint = null;
   const [page, id] = location.hash.slice(1).split('/');
-  if (page === 'tea') teaPage(id); else if (page === 'edit') form(id); else if (page === 'new') form(); else home();
+  if (page === 'tea') teaPage(id); else if (page === 'edit') form(id); else if (page === 'new') form(); else if (page === 'settings') settings(); else home();
   scrollTo(0, 0); refresh();
 }
 function refresh() {
@@ -412,7 +475,7 @@ function refresh() {
 }
 $('mini').onclick = () => { const s = timer.current(); if (lookup(s.id)) go(`tea/${s.id}`); else { timer.stop(); refresh(); } };
 addEventListener('hashchange', route);
-setInterval(refresh, 250);
+setInterval(refresh, 100);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
 try { await reload(); route(); fillVectors().catch(console.warn); }
 catch { view.replaceChildren(el('p', { class: 'empty' }, 'ما قدرت أفتح بيانات التطبيق. أغلقه وافتحه من جديد، وتأكد إنك مو في التصفح الخاص.')); }
