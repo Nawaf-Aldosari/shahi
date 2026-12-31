@@ -92,3 +92,6 @@ dialog{border:0;color:var(--ink);padding:0}
 .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .chips button{padding-inline:6px}
 .chips button[aria-pressed=true]{background:var(--link);color:var(--on-main)}
+.phone{margin-top:10px}
+.phone[hidden]{display:none}
+.steps{margin:8px 0;padding-inline-start:24px;line-height:1.9}

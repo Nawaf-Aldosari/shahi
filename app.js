@@ -95,7 +95,17 @@ function settings() {
     el('h2', {}, 'النسخة الاحتياطية'),
     el('p', { class: 'soft' }, 'شاهيك محفوظ في هذا الجهاز فقط. احفظ نسخة كل فترة، وإذا غيرت جوالك أو حذفت التطبيق ترجعه منها.'),
     teas.length ? el('button', { class: 'wide', style: 'margin-top:16px', onclick: exportAll }, 'حفظ نسخة') : null,
-    el('label', { class: 'filepick wide', style: 'margin-top:10px' }, 'استرجاع نسخة', el('input', { type: 'file', accept: '.json,application/json', onchange: importAll })));
+    el('label', { class: 'filepick wide', style: 'margin-top:10px' }, 'استرجاع نسخة', el('input', { type: 'file', accept: '.json,application/json', onchange: importAll })),
+    el('h2', {}, 'يرن والجوال مقفل'),
+    el('p', { class: 'soft' }, 'للآيفون، تسويها مرة وحدة:'),
+    el('ol', { class: 'steps' }, ...[
+      'افتح تطبيق الاختصارات واضغط +',
+      'سمّ الاختصار: شاهي',
+      'أضف إجراء «بدء المؤقت» (Start Timer)',
+      'اضغط على رقم المدة واختر «مدخل الاختصار» (Shortcut Input)',
+      'غيّر الوحدة إلى ثواني واحفظ'
+    ].map(s => el('li', {}, s))),
+    el('p', { class: 'soft' }, 'بعدها ابدأ النقع، واضغط «رن والجوال مقفل». إذا وقفت أو لغيت من هنا، أوقف تايمر الجوال بنفسك.'));
 }
 
 // ---------- صفحة الشاهي والتايمر ----------
@@ -109,7 +119,7 @@ function teaPage(id) {
   const box = el('section', { 'aria-label': 'التايمر' });
   box.innerHTML = `<svg class="cup" viewBox="0 0 200 200" aria-hidden="true"><circle class="track" cx="100" cy="100" r="94" fill="none" stroke-width="5"/><circle class="prog" cx="100" cy="100" r="94" fill="none" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 100 100)"/><circle class="rim" cx="100" cy="100" r="82"/><circle class="tea" cx="100" cy="100" r="70"/></svg><div class="time" role="timer"></div><p class="state"></p>`;
   box.style.setProperty('--liquor', typeOf(t).liquor);
-  const btns = el('div', { class: 'two' });
+  const btns = el('div', { class: 'two' }), phoneBtn = phoneButton();
   let mode;
   const act = fn => () => { fn(); mode = null; refresh(); };
   const cancel = () => { timer.stop(); count(t, -1); };
@@ -125,6 +135,7 @@ function teaPage(id) {
     box.classList.toggle('done', now === 'done');
     if (now === mode) return;
     mode = now;
+    phoneBtn.hidden = now !== 'run';
     const b = (label, fn, cls) => el('button', { class: cls ?? '', onclick: act(fn) }, label);
     btns.className = now === 'run' || now === 'paused' ? 'two' : '';
     btns.replaceChildren(...{
@@ -141,12 +152,21 @@ function teaPage(id) {
       el('button', { class: 'quiet', onclick: () => choose(shot) }, 'مو هذا؟')) : null,
     el('div', { class: 'who' }, thumb(t), el('div', {}, el('h1', {}, t.name), el('p', { class: 'soft' }, typeOf(t).name))),
     ...recipe(t, fact),
-    box, btns, askNotify(),
+    box, btns, IPHONE ? phoneBtn : askNotify(),
     t.notes ? el('h2', {}, t.builtin ? 'عن الشاهي' : 'ملاحظات') : null, t.notes ? el('p', { class: 'notes' }, t.notes) : null,
     t.builtin ? el('p', { class: 'soft', style: 'margin:16px 0 12px' }, 'القيم مقترحة وعامة. إذا على العلبة تعليمات فهي أولى.') : null,
     t.builtin ? el('button', { class: 'wide', onclick: adopt }, 'أضفه لشاهيك وعدّل القيم') : null);
   paint();
 }
+
+// ---------- تايمر الآيفون ----------
+// اختصار باسم «شاهي» يستقبل الثواني الباقية ويشغل تايمر الجوال، فيرن والجوال مقفل
+const IPHONE = /iPhone|iPad/.test(navigator.userAgent);
+const phoneLink = seconds => `shortcuts://run-shortcut?name=${encodeURIComponent('شاهي')}&input=text&text=${seconds}`;
+const phoneButton = () => el('button', { class: 'wide phone', hidden: true, onclick: () => {
+  const s = Math.round(timer.left() / 1000);
+  if (s > 0) location.href = phoneLink(s);
+} }, 'رن والجوال مقفل');
 
 // ---------- التنبيه ----------
 // يطلع إذا كنت برا التطبيق وهو لسا شغال في الخلفية
