@@ -3,6 +3,7 @@ import * as vision from './vision.js';
 import * as timer from './timer.js';
 import * as text from './text.js';
 import { CATALOG } from './catalog.js';
+import { TASTE, BITTER, BODY, canBitter, advise, why } from './advise.js';
 
 const $ = id => document.getElementById(id);
 const view = $('view'), cam = $('camera'), sheet = $('sheet'), video = $('video');
@@ -84,12 +85,13 @@ function home() {
     el('img', { class: 'logo', src: 'logo.svg', alt: '', width: 190, height: 190 }),
     el('h1', { class: 'brand' }, 'شاهي'),
     el('button', { class: 'scan primary', onclick: recognise }, icon, 'صوّر الشاهي'),
+    el('button', { class: 'wide', style: 'margin-bottom:12px', onclick: () => startAsk() }, 'اقترح لي وصفة'),
     q, list);
 }
 const times = n => n === 1 ? 'سويته مرة' : n === 2 ? 'سويته مرتين' : n <= 10 ? `سويته ${n} مرات` : `سويته ${n} مرة`;
 
 // ---------- الإعدادات ----------
-const VERSION = 11; // مع رقم shahi-app في sw.js
+const VERSION = 12; // مع رقم shahi-app في sw.js
 function settings() {
   show(
     el('div', { class: 'bar' }, el('h1', {}, 'الإعدادات'), el('button', { class: 'quiet', onclick: () => go('') }, 'رجوع')),
@@ -108,6 +110,73 @@ function settings() {
     ].map(s => el('li', {}, s))),
     el('p', { class: 'soft' }, 'بعدها ابدأ النقع، واضغط «رن والجوال مقفل». إذا وقفت أو لغيت من هنا، أوقف تايمر الجوال بنفسك.'),
     el('p', { class: 'soft', style: 'margin-top:28px' }, `نسخة التطبيق: ${VERSION}`));
+}
+
+// ---------- اقتراح وصفة ----------
+// يسأل عن الطعم ويبني وصفة. ask.keep: صور وباركود من صفحة الإضافة عشان ما تضيع
+let ask = {};
+function startAsk(a = {}) { ask = { taste: null, bitter: null, body: null, ...a }; if (location.hash === '#suggest') route(); else go('suggest'); }
+const BASE_GRAMS = { black: 2, green: 2, white: 2.5, oolong: 2.5, puerh: 2.5, herbal: 2 };
+const byType = (type, name) => ({ id: null, name: name || `شاهي ${TYPES[type].name}`, type, grams: BASE_GRAMS[type], ml: 200, temp: TYPES[type].temp, seconds: TYPES[type].seconds, notes: '' });
+const askKeep = () => ({ photos: ask.keep?.photos ?? [], codes: ask.keep?.codes ?? [] });
+function suggestPage() {
+  const pick = t => { Object.assign(ask, { tea: t, taste: null, bitter: null, body: null }); route(); };
+  const bar = el('div', { class: 'bar' }, el('h1', {}, 'اقتراح وصفة'), el('button', { class: 'quiet', onclick: () => go('') }, 'إغلاق'));
+  if (!ask.tea) {
+    const out = el('div');
+    const q = el('input', { type: 'search', value: ask.name ?? '', placeholder: 'مثلًا: سيلفر نيدل', 'aria-label': 'اسم الشاهي', autocomplete: 'off', oninput: () => { ask.name = q.value; fill(); } });
+    const rows = l => el('ul', { class: 'list' }, l.map(t => row(t, () => pick(t))));
+    const fill = () => {
+      const typed = q.value.trim(), words = fold(typed).split(/\s+/).filter(Boolean);
+      if (!words.length) return out.replaceChildren(el('h2', {}, `أو اختر من ${CATALOG.length} نوع`), ...Object.entries(TYPES).map(([k, v]) => [v.name, CATALOG.filter(c => c.type === k), k]).filter(x => x[1].length)
+        .map(([n, l, k]) => el('details', { class: 'group' }, el('summary', {}, `${k === 'other' ? 'أصفر' : n} (${l.length})`), rows(l))));
+      let hits = CATALOG.filter(c => { const s = fold([c.name, ...c.names].join(' ')); return words.every(w => s.includes(w)); });
+      if (!hits.length) hits = text.matchText(typed, []).map(r => r.tea);
+      out.replaceChildren(...[
+        hits.length ? rows(hits.slice(0, 12)) : el('p', { class: 'soft', style: 'margin-top:16px' }, `«${typed}» مو عندي بالاسم. اختر نوعه وأبني لك الوصفة عليه.`),
+        hits.length ? el('h2', {}, 'مو منها؟ اختر النوع') : null,
+        el('div', { class: 'chips', style: 'margin-top:12px' }, Object.keys(BASE_GRAMS).map(k => el('button', { onclick: () => pick(byType(k, typed)) }, TYPES[k].name)))
+      ].filter(Boolean));
+    };
+    show(bar, el('p', { class: 'soft', style: 'margin-bottom:12px' }, 'وش الشاهي اللي عندك؟'), q, out);
+    return fill();
+  }
+  const t = ask.tea, body = el('div', { class: 'ask' });
+  const question = (key, title, opts) => el('section', {}, el('h2', {}, title), el('div', { class: `chips${opts.length > 3 ? ' pairs' : ''}`, role: 'group', 'aria-label': title }, opts.map(([v, label]) =>
+    el('button', { 'aria-pressed': String(ask[key] === v), onclick: () => { ask[key] = v; draw(); } }, label))));
+  function draw() {
+    const steps = [['taste', 'وش تبي يطلع فيه أكثر؟', TASTE], canBitter(t) ? ['bitter', 'كيف تبي المرارة؟', BITTER] : null, ['body', 'كم تبيه قوي؟', BODY]].filter(Boolean);
+    const next = steps.findIndex(([k]) => !ask[k]), kids = steps.slice(0, next < 0 ? steps.length : next + 1).map(s => question(...s));
+    if (next < 0) kids.push(result());
+    body.replaceChildren(...kids);
+    if (body.childElementCount > 1) body.lastElementChild.scrollIntoView({ block: next < 0 ? 'start' : 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  }
+  function result() {
+    const r = advise(t, ask), fact = (k, v, u) => el('div', {}, el('dt', {}, k), el('dd', {}, v == null ? '—' : String(v), el('span', {}, ` ${u}`)));
+    const same = t.id ? teas.find(x => x.base === t.id) : teas.find(x => fold(x.name) === fold(t.name));
+    const label = TASTE.find(x => x[0] === ask.taste)[1];
+    let busy = false;
+    const save = async rec => {
+      if (busy) return; busy = true;
+      try { await db.putTea(rec); await reload(); } catch { busy = false; return toast('ما انحفظ. تأكد من مساحة الجهاز وجرب مرة ثانية'); }
+      navigator.storage?.persist?.().catch(() => {});
+      delete amounts[rec.id]; seen = null; ask = {};
+      location.replace(`#tea/${rec.id}`); toast('انضاف لقائمتك');
+      fillVectors().catch(() => {});
+    };
+    const add = () => save({ id: uid(), name: same ? `${t.name} - ${label}` : t.name, type: t.type, ...r, notes: t.notes, ...askKeep(), base: t.id, made: 0 });
+    return el('section', { class: 'result' },
+      el('h2', {}, 'اقتراحي لك'),
+      el('dl', { class: 'facts' }, fact('الشاهي', r.grams, 'جم'), fact('الموية', r.ml, 'مل'), fact('الحرارة', r.temp, '\u2066°C\u2069'), fact('وقت النقع', r.seconds ? clock(r.seconds * 1000) : null, '')),
+      el('ul', { class: 'why' }, why(t, r, ask).map(x => el('li', {}, x))),
+      el('p', { class: 'soft' }, `المعتاد له: ${summary(t)}. الاقتراح نقطة بداية، ذوقه وعدّل عليه.`),
+      same ? el('p', { class: 'soft' }, `عندك «${same.name}» بوصفة ${summary(same)}. الإضافة ما تغيرها.`) : null,
+      el('button', { class: 'primary wide', onclick: add }, same ? 'أضفه كشاهي ثاني' : 'أضفه لقائمتي'),
+      el('button', { class: 'wide', onclick: () => newTea({ name: t.name, type: t.type, base: t.id, ...askKeep() }) }, 'ألغِ الاقتراح، بحط وصفتي'));
+  }
+  show(bar, el('div', { class: 'who' }, thumb({ ...t, photos: [] }), el('div', {}, el('h1', {}, t.name), t.notes ? el('p', { class: 'soft' }, t.notes) : null)),
+    el('button', { class: 'quiet', style: 'padding-inline:0', onclick: () => { ask.tea = null; route(); } }, 'غيّر الشاهي'), body);
+  draw();
 }
 
 // ---------- صفحة الشاهي والتايمر ----------
@@ -157,6 +226,7 @@ function teaPage(id) {
     box, btns, IPHONE ? phoneBtn : askNotify(),
     t.notes ? el('h2', {}, t.builtin ? 'عن الشاهي' : 'ملاحظات') : null, t.notes ? el('p', { class: 'notes' }, t.notes) : null,
     t.builtin ? el('p', { class: 'soft', style: 'margin:16px 0 12px' }, 'القيم مقترحة وعامة. إذا على العلبة تعليمات فهي أولى.') : null,
+    t.builtin ? el('button', { class: 'wide', style: 'margin-bottom:10px', onclick: () => startAsk({ tea: t, keep: { photos: shot?.photo ? [asPhoto(shot.photo)] : [], codes: shot?.code && !byCode(shot.code) ? [shot.code] : [] } }) }, 'اقترح لي وصفة على ذوقي') : null,
     t.builtin ? el('button', { class: 'wide', onclick: adopt }, 'أضفه لشاهيك وعدّل القيم') : null);
   paint();
 }
@@ -349,7 +419,10 @@ function form(id) {
     el('form', { onsubmit: submit, noValidate: true },
       el('div', {}, el('b', {}, 'صور العلبة والورق'), el('p', { class: 'soft' }, 'صوّر العلبة، وصوّر الورق نفسه من قريب إذا تبيه يتعرف عليه بدون علبة.'), pics),
       el('div', {}, el('b', {}, 'الوصفة اللي على العلبة'), el('p', { class: 'soft' }, 'صوّر التعليمات، وأعبي لك الوزن والموية والحرارة والوقت.'), recipeBtn, recipeOut),
-      el('div', {}, nameL, hint), el('label', { class: 'f' }, 'النوع', type), el('p', { class: 'soft' }, 'اختيار النوع يعبي الحرارة والوقت بقيم مبدئية، عدّلها على ذوقك.'),
+      el('div', {}, nameL, hint, t ? null : el('button', { type: 'button', class: 'quiet', style: 'padding-inline:0', onclick: () => {
+        const hit = text.matchText(name.value, [])[0];
+        startAsk({ name: name.value.trim(), tea: hit?.score >= .85 ? hit.tea : null, keep: { photos, codes } });
+      } }, 'اقترح لي وصفة على ذوقي')), el('label', { class: 'f' }, 'النوع', type), el('p', { class: 'soft' }, 'اختيار النوع يعبي الحرارة والوقت بقيم مبدئية، عدّلها على ذوقك.'),
       el('div', { class: 'two' }, gL, mL), el('div', {}, tL, units, asC), el('div', {}, el('b', {}, 'وقت النقع'), el('p', { class: 'soft' }, 'كم يقعد الشاهي في الموية قبل ما تصفيه.'), el('div', { class: 'two' }, minL, secL)),
       notesL, code, el('button', { class: 'primary' }, 'حفظ'),
       t ? el('button', { type: 'button', class: 'quiet danger', onclick: async () => {
@@ -538,7 +611,7 @@ async function importAll(e) {
 function route() {
   paint = null;
   const [page, id] = location.hash.slice(1).split('/');
-  if (page === 'tea') teaPage(id); else if (page === 'edit') form(id); else if (page === 'new') form(); else if (page === 'settings') settings(); else home();
+  if (page === 'tea') teaPage(id); else if (page === 'edit') form(id); else if (page === 'new') form(); else if (page === 'settings') settings(); else if (page === 'suggest') suggestPage(); else home();
   scrollTo(0, 0); refresh();
 }
 function refresh() {

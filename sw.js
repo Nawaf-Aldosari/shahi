@@ -1,6 +1,6 @@
 // ملفات التطبيق: الشبكة أولًا. المكتبات والنموذج (نسخ ثابتة): الذاكرة أولًا عشان يشتغل بدون إنترنت.
-const APP = 'shahi-app-11', LIBS = 'shahi-libs-1';
-const SHELL = ['./', 'app.js', 'db.js', 'vision.js', 'timer.js', 'text.js', 'catalog.js', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'logo.svg'];
+const APP = 'shahi-app-12', LIBS = 'shahi-libs-1';
+const SHELL = ['./', 'app.js', 'db.js', 'vision.js', 'timer.js', 'text.js', 'catalog.js', 'advise.js', 'style.css', 'manifest.webmanifest', 'icon-180.png', 'logo.svg'];
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'storage.googleapis.com'];
 self.addEventListener('install', e => {
   self.skipWaiting();

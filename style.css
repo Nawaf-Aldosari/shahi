@@ -100,3 +100,12 @@ dialog{border:0;color:var(--ink);padding:0}
 .units button[aria-pressed=true]{background:var(--link);color:var(--on-main)}
 details{margin-top:8px}
 summary{color:var(--link);cursor:pointer;padding:8px 0}
+.pairs{grid-template-columns:1fr 1fr}
+.ask h2{margin-top:20px}
+.result{border:2px solid var(--line);border-radius:20px;background:var(--card);padding:16px;margin-top:28px;display:grid;gap:12px;scroll-margin-top:16px}
+.result h2,.result .facts{margin:0}
+.result .facts{background:var(--bg)}
+.why{margin:0;padding-inline-start:20px}
+.group{border-bottom:1px solid var(--hair);margin:0}
+.group summary{font-weight:600;padding:12px 0}
+.group .list{margin:0 0 14px}

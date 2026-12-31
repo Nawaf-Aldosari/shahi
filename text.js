@@ -102,8 +102,8 @@ function scoreName(name, words, text) {
 }
 
 export function matchText(raw, teas) {
-  const words = loose(raw), text = tight(words);
-  if (text.length < 3) return [];
+  const words = core(raw), text = tight(words);
+  if (text.length < (/\p{Script=Han}/u.test(text) ? 2 : 3)) return [];
   const mine = teas.map(t => ({ tea: t, names: [t.name] }));
   const bases = new Set(teas.map(t => t.base).filter(Boolean));
   const all = [...mine, ...CATALOG.filter(c => !bases.has(c.id)).map(c => ({ tea: c, names: c.names }))];
